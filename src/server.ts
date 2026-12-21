@@ -1,0 +1,79 @@
+import express from "express";
+import { z } from "zod";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import * as s from "./service.ts";
+import { chat } from "./agent.ts";
+
+const dish = z.object({ dish_id: z.string(), name: z.string(), price: z.number(), spice_level: z.number(), veg_type: z.string(), allergens: z.array(z.string()), rating: z.number(), restaurant_id: z.string(), restaurant: z.string(), eta_minutes: z.number() });
+const cart = { items: z.array(dish.extend({ qty: z.number(), line_total: z.number() })), total: z.number() };
+const order = { order_id: z.string(), status: z.string(), total: z.number(), eta_minutes: z.number() };
+const num = z.number().optional(), str = z.string().optional();
+
+export function buildServer(u: NonNullable<ReturnType<typeof s.getUser>>) {
+  const server = new McpServer({ name: "twiggy", version: "1.0.0" });
+  const tool = (name: string, description: string, inputSchema: z.ZodRawShape, outputSchema: z.ZodRawShape, run: (a: any) => object) =>
+    server.registerTool(name, { description, inputSchema, outputSchema }, async (a: any) => {
+      try {
+        const out = run(a) as Record<string, unknown>;
+        return { content: [{ type: "text" as const, text: JSON.stringify(out) }], structuredContent: out };
+      } catch (e) {
+        if (!(e instanceof s.RuleError)) throw e;
+        return { content: [{ type: "text" as const, text: e.message }], isError: true };
+      }
+    });
+  tool("search_restaurants", "Search safe, open dishes and their restaurants in the user's city. query matches dish name.", { query: str, cuisine: str, max_price: num, min_rating: num, max_eta: num, min_spice: num, veg_only: z.boolean().optional() }, { results: z.array(dish) }, (a) => ({ results: s.search(u, a) }));
+  tool("get_menu", "Menu of a restaurant, filtered for the user's diet and allergens.", { restaurant_id: z.string() }, { restaurant: z.string(), open: z.boolean(), dishes: z.array(dish) }, (a) => s.menu(u, a.restaurant_id));
+  tool("add_to_cart", "Set quantity of a dish in the cart (0 removes).", { dish_id: z.string(), quantity: z.number().int().min(0).max(50).default(1) }, cart, (a) => s.addToCart(u, a.dish_id, a.quantity));
+  tool("view_cart", "Show the cart.", {}, cart, () => s.cart(u));
+  tool("preview_order", "Preview the cart and get a confirmation id. Show it to the user and wait for yes.", { acknowledge_large_order: z.boolean().optional() }, { ...cart, confirmation_id: z.string(), expires_in_seconds: z.number() }, (a) => s.preview(u, a.acknowledge_large_order));
+  tool("place_order", "Place the order only after the user said yes to the preview.", { confirmation_id: z.string() }, order, (a) => s.place(u, a.confirmation_id));
+  tool("track_order", "Order status.", { order_id: z.string() }, order, (a) => s.track(u, a.order_id));
+  tool("cancel_order", "Cancel an order that is not yet being prepared.", { order_id: z.string() }, order, (a) => s.cancel(u, a.order_id));
+  return server;
+}
+
+export const app = express();
+app.use(express.json({ limit: "50kb" }));
+
+const Profile = z.object({ diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]), allergens: z.array(z.string().toLowerCase()).default([]), city: z.enum(s.cities as [string, ...string[]]), budget: z.number().positive().default(500) });
+app.post("/api/eval/token", (req, res) => {
+  const p = Profile.safeParse(req.body);
+  if (!p.success) return void res.status(400).json({ error: p.error.issues });
+  res.json({ token: s.createUser(p.data as s.Profile) });
+});
+
+app.use(express.static("public"));
+app.use((req, res, next) => { res.on("finish", s.save); next(); });
+const Creds = z.object({ email: z.string().email().toLowerCase(), password: z.string().min(8) });
+for (const path of ["signup", "login"] as const)
+  app.post(`/api/${path}`, (req, res) => {
+    try {
+      const c = Creds.parse(req.body);
+      res.json({ token: path === "login" ? s.login(c.email, c.password) : s.signup(c.email, c.password, { ...(Profile.parse(req.body) as s.Profile), address: String(req.body.address ?? "") } as s.Profile) });
+    } catch (e: any) { res.status(400).json({ error: e instanceof s.RuleError ? e.message : "Check email, password (8+ characters) and profile" }); }
+  });
+const auth = (req: express.Request) => req.headers.authorization?.replace(/^Bearer /, "") ?? "";
+app.get("/api/cart", (req, res) => { const u = s.getUser(auth(req)); u ? res.json(s.cart(u)) : res.status(401).end(); });
+app.post("/api/chat", async (req, res) => {
+  const u = s.getUser(auth(req));
+  if (!u) return void res.status(401).end();
+  res.setHeader("content-type", "application/x-ndjson");
+  const send = (event: object) => res.write(JSON.stringify(event) + "\n");
+  try { await chat(u, buildServer(u), String(req.body.message ?? "").slice(0, 1000), send); }
+  catch (e: any) { console.error(e); send({ type: "error", text: "Genie could not answer. Try again." }); }
+  res.end();
+});
+
+app.all("/mcp", async (req, res) => {
+  const user = s.getUser(req.headers.authorization?.replace(/^Bearer /, "") ?? "");
+  if (!user) return void res.status(401).json({ error: "Invalid bearer token" });
+  if (req.method !== "POST") return void res.status(405).end();
+  const server = buildServer(user);
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  res.on("close", () => { transport.close(); server.close(); });
+  await server.connect(transport);
+  await transport.handleRequest(req, res, req.body);
+});
+
+if (process.argv[1]?.endsWith("server.ts")) app.listen(Number(process.env.PORT ?? 3000), () => console.log("Twiggy MCP ready"));
