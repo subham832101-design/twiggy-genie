@@ -18,8 +18,9 @@ MCP endpoint: `/mcp` with `Authorization: Bearer <token>`.
 
 ## Feature status
 - Done: 8 MCP tools (checked in MCP Inspector), signup/login, eval token, ETA,
-  diet/allergen/confirmation rules, Genie web app, eval script, deployment
-- Pending: restaurant search API, database, token-by-token streaming
+  diet/allergen/confirmation rules, restaurant search and commerce API,
+  Genie web app, eval script, deployment
+- Pending: database, token-by-token streaming
 
 ## Eval results (21 Dec, 26 intents, free Gemini tier)
 | Run | Success | Violations |
@@ -38,3 +39,4 @@ Pass checks are simple heuristics.
 ## AI usage log
 - 21 Dec: Claude wrote most of the code, docs and eval script, and suggested
   fixes from eval results. I set up GitHub and Render and ran the tests.
+- 21 Dec: Claude added the restaurant search and commerce API routes.
