@@ -77,6 +77,3 @@ app.all("/mcp", async (req, res) => {
 });
 
 if (process.argv[1]?.endsWith("server.ts")) app.listen(Number(process.env.PORT ?? 3000), () => console.log("Twiggy MCP ready"));
-
-if (![...users.values()].some((u) => u.email === "demo@twiggy.test"))
-  signup("demo@twiggy.test", "demo12345", { diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });

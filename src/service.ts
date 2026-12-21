@@ -115,7 +115,8 @@ export function preview(u: User, acknowledge_large_order = false) {
 const STAGES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
 function status(o: Order) {
   const step = Math.min(4, Math.floor((Date.now() - o.placedAt) / 60_000)); // simulator: 1 stage per minute
-  return { order_id: o.id, status: o.cancelled ? "CANCELLED" : STAGES[step], total: o.total, eta_minutes: o.eta };
+  const left = o.cancelled ? 0 : Math.ceil((o.eta * (4 - step)) / 4);
+  return { order_id: o.id, status: o.cancelled ? "CANCELLED" : STAGES[step], total: o.total, eta_minutes: left };
 }
 export function place(u: User, confirmation_id: string) {
   const pending = u.pending;
@@ -133,3 +134,7 @@ export function cancel(u: User, id: string) {
   u.orders.get(id)!.cancelled = true;
   return track(u, id);
 }
+
+// Demo login for reviewers, recreated after every restart.
+if (![...users.values()].some((u) => u.email === "demo@twiggy.test"))
+  signup("demo@twiggy.test", "demo12345", { diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });
