@@ -1,25 +1,40 @@
 # Twiggy Genie
 
+Live: https://twiggy-genie-uond.onrender.com
+Test login: demo@twiggy.test / demo12345
+
 ## Setup
     npm install
+    cp .env.example .env   # add your LLM key and model
     npm test
     npm start
 
 ## Test token
-    curl -X POST localhost:3000/api/eval/token -H 'content-type: application/json' \
+    curl -X POST https://twiggy-genie-uond.onrender.com/api/eval/token \
+      -H 'content-type: application/json' \
       -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 
 MCP endpoint: `/mcp` with `Authorization: Bearer <token>`.
 
 ## Feature status
-- Done: 8 MCP tools, eval token, ETA, diet/allergen/confirmation rules
-- Added: signup/login, saved data, Genie web app, eval script
-- Pending: deployment, eval results, restaurant search API, token-by-token streaming
+- Done: 8 MCP tools (checked in MCP Inspector), signup/login, eval token, ETA,
+  diet/allergen/confirmation rules, Genie web app, eval script, deployment
+- Pending: restaurant search API, database, token-by-token streaming
+
+## Eval results (21 Dec, 26 intents, free Gemini tier)
+| Run | Success | Violations |
+|---|---|---|
+| 1 | 69% | 0 |
+| 2 | 62% (8 runs got no model reply) | 0 |
+| 3 | 77% | 0 |
+
+Run 3: avg tool calls 2.46, latency 10.5 s, tokens 4595, cost ₹0.
+Pass checks are simple heuristics.
 
 ## Known limits
-- Data is saved to data/db.json; needs a persistent disk.
+- Free hosting: accounts and orders reset on restart.
 - Over MCP, the above-₹2000 re-confirmation relies on the client asking the user.
 
 ## AI usage log
-- 21 Dec: Claude wrote the initial backend, MCP server and smoke test.
-- 21 Dec: Claude wrote the agent, web UI, login, eval script and ARCHITECTURE.md draft.
+- 21 Dec: Claude wrote most of the code, docs and eval script, and suggested
+  fixes from eval results. I set up GitHub and Render and ran the tests.
