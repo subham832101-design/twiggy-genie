@@ -22,7 +22,7 @@ export function buildServer(u: NonNullable<ReturnType<typeof s.getUser>>) {
         return { content: [{ type: "text" as const, text: e.message }], isError: true };
       }
     });
-  tool("search_restaurants", "Search safe, open dishes and their restaurants in the user's city. query matches dish name.", { query: str, cuisine: str, max_price: num, min_rating: num, max_eta: num, min_spice: num, veg_only: z.boolean().optional() }, { results: z.array(dish) }, (a) => ({ results: s.search(u, a) }));
+  tool("search_restaurants", "Search safe, open dishes and their restaurants in the user's city. query matches dish name.", { query: str, cuisine: str, max_price: num, min_rating: num, max_eta: num, min_spice: num, veg_only: z.boolean().optional() }, { results: z.array(dish), restaurants: z.array(z.object({ restaurant_id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(), eta_minutes: z.number(), from_price: z.number() })) }, (a) => ({ results: s.search(u, a), restaurants: s.searchRestaurants(u, a) }));
   tool("get_menu", "Menu of a restaurant, filtered for the user's diet and allergens.", { restaurant_id: z.string() }, { restaurant: z.string(), open: z.boolean(), dishes: z.array(dish) }, (a) => s.menu(u, a.restaurant_id));
   tool("add_to_cart", "Set quantity of a dish in the cart (0 removes).", { dish_id: z.string(), quantity: z.number().int().min(0).max(50).default(1) }, cart, (a) => s.addToCart(u, a.dish_id, a.quantity));
   tool("view_cart", "Show the cart.", {}, cart, () => s.cart(u));
@@ -55,6 +55,29 @@ for (const path of ["signup", "login"] as const)
   });
 const auth = (req: express.Request) => req.headers.authorization?.replace(/^Bearer /, "") ?? "";
 app.get("/api/cart", (req, res) => { const u = s.getUser(auth(req)); u ? res.json(s.cart(u)) : res.status(401).end(); });
+// Commerce API. Same rules as MCP, because both call service.ts.
+type U = NonNullable<ReturnType<typeof s.getUser>>;
+const route = (method: "get" | "post", path: string, run: (u: U, req: express.Request) => unknown) =>
+  app[method](path, (req, res) => {
+    const u = s.getUser(auth(req));
+    if (!u) return void res.status(401).json({ error: "Invalid bearer token" });
+    try { res.json(run(u, req)); }
+    catch (e) {
+      if (e instanceof s.RuleError) return void res.status(409).json({ error: e.message });
+      if (e instanceof z.ZodError) return void res.status(400).json({ error: e.issues });
+      throw e;
+    }
+  });
+const n = z.coerce.number().optional();
+const Search = z.object({ query: str, cuisine: str, max_price: n, min_rating: n, max_eta: n, min_spice: n, veg_only: z.enum(["true", "false"]).transform((v) => v === "true").optional() });
+route("get", "/api/restaurants", (u, req) => ({ restaurants: s.searchRestaurants(u, Search.parse(req.query)) }));
+route("get", "/api/restaurants/:id/menu", (u, req) => s.menu(u, String(req.params.id)));
+route("post", "/api/cart", (u, req) => { const b = z.object({ dish_id: z.string(), quantity: z.number().int().min(0).max(50).default(1) }).parse(req.body); return s.addToCart(u, b.dish_id, b.quantity); });
+route("post", "/api/orders/preview", (u, req) => s.preview(u, req.body?.acknowledge_large_order === true));
+route("post", "/api/orders", (u, req) => s.place(u, String(req.body?.confirmation_id ?? "")));
+route("get", "/api/orders/:id", (u, req) => s.track(u, String(req.params.id)));
+route("post", "/api/orders/:id/cancel", (u, req) => s.cancel(u, String(req.params.id)));
+
 app.post("/api/chat", async (req, res) => {
   const u = s.getUser(auth(req));
   if (!u) return void res.status(401).end();

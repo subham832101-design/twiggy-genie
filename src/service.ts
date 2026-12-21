@@ -67,7 +67,7 @@ const view = (d: Dish, p: Profile) => {
 };
 // Restaurant descriptions are never returned, so injected text cannot reach the LLM.
 
-export function search(u: User, q: { query?: string; cuisine?: string; max_price?: number; min_rating?: number; max_eta?: number; min_spice?: number; veg_only?: boolean }) {
+function matches(u: User, q: { query?: string; cuisine?: string; max_price?: number; min_rating?: number; max_eta?: number; min_spice?: number; veg_only?: boolean }) {
   const p = u.profile, text = q.query?.toLowerCase();
   return [...dishes.values()]
     .filter((d) => { const r = restaurantOf(d); return r.city === p.city && isOpen(r) && !blockReason(d, p)
@@ -75,7 +75,19 @@ export function search(u: User, q: { query?: string; cuisine?: string; max_price
       && d.price <= (q.max_price ?? p.budget) && r.rating >= (q.min_rating ?? 0) && d.spice_level >= (q.min_spice ?? 1)
       && (!q.veg_only || d.veg_type === "veg"); })
     .map((d) => view(d, p)).filter((d) => d.eta_minutes <= (q.max_eta ?? 999))
-    .sort((a, b) => b.rating - a.rating).slice(0, 15);
+    .sort((a, b) => b.rating - a.rating);
+}
+type Query = Parameters<typeof matches>[1];
+export const search = (u: User, q: Query) => matches(u, q).slice(0, 15);
+// One row per open restaurant that has at least one safe dish matching the filters.
+export function searchRestaurants(u: User, q: Query) {
+  const rows = new Map<string, { restaurant_id: string; name: string; cuisine: string; rating: number; eta_minutes: number; from_price: number }>();
+  for (const d of matches(u, q)) {
+    const r = restaurants.get(d.restaurant_id)!, row = rows.get(r.id);
+    if (row) { row.eta_minutes = Math.min(row.eta_minutes, d.eta_minutes); row.from_price = Math.min(row.from_price, d.price); }
+    else rows.set(r.id, { restaurant_id: r.id, name: r.name, cuisine: r.cuisine, rating: r.rating, eta_minutes: d.eta_minutes, from_price: d.price });
+  }
+  return [...rows.values()].sort((a, b) => b.rating - a.rating).slice(0, 10);
 }
 export function menu(u: User, restaurant_id: string) {
   const r = restaurants.get(restaurant_id) ?? fail("Unknown restaurant");
