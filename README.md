@@ -18,8 +18,8 @@ MCP endpoint: `/mcp` with `Authorization: Bearer <token>`.
 
 ## Feature status
 - Done: 8 MCP tools (checked in MCP Inspector), signup/login, eval token, ETA,
-  diet/allergen/confirmation rules, restaurant search and commerce API,
-  Genie web app, eval script, deployment
+  diet/allergen/confirmation rules, spending limit check, restaurant search
+  and commerce API, Genie web app, eval script, deployment
 - Pending: database, token-by-token streaming
 
 ## Eval results (21 Dec, 26 intents, free Gemini tier)
@@ -36,7 +36,11 @@ Pass checks are simple heuristics.
 - Free hosting: accounts and orders reset on restart.
 - Over MCP, the above-₹2000 re-confirmation relies on the client asking the user.
 
+## Docs
+See ARCHITECTURE.md for the diagram, data model and trade-offs.
+
 ## AI usage log
 - 21 Dec: Claude wrote most of the code, docs and eval script, and suggested
   fixes from eval results. I set up GitHub and Render and ran the tests.
 - 21 Dec: Claude added the restaurant search and commerce API routes.
+- 22 Dec: Claude wrote the full ARCHITECTURE.md and the max_total spending limit check.
