@@ -1,15 +1,41 @@
 # Architecture
+
+One Node/TypeScript app (Express) serves the web UI, the REST commerce API and the MCP endpoint. All three call the same functions in `src/service.ts`, so every client gets the same rules.
+
 ```mermaid
 flowchart LR
-  Web[Genie web UI] --> Agent --> MCP[MCP server]
-  Client[Claude / Cursor / Inspector] --> MCP
-  MCP --> Service[service.ts rules] --> Data[(JSON data + db.json)]
+  UI[Genie web UI] -->|chat, NDJSON stream| Agent[agent.ts: LLM tool loop]
+  Agent -->|in-memory MCP| MCP[/mcp server/]
+  Ext[Claude Desktop, Cursor, Inspector] -->|Streamable HTTP + Bearer| MCP
+  UI --> REST[REST commerce API]
+  MCP --> Svc[service.ts: rules]
+  REST --> Svc
+  Svc --> Seed[(restaurants.json, dishes.json)]
+  Svc --> DB[(data/db.json: users, carts, orders)]
 ```
+
 ## Data model
-User (email, scrypt password hash, profile, cart, pending confirmation, orders). Restaurant 1—n Dish.
+- **Restaurant** (id, name, city, cuisine, lat/lng, rating, open_hours, is_open) 1—n **Dish** (id, veg_type, jain_friendly, spice_level, allergens, price, prep_minutes, rating). Loaded read-only from the dataset with ids unchanged.
+- **User** (email, scrypt password hash, profile: diet, allergens, city, budget, address), **cart** (dish id + quantity), one **pending confirmation** (id, cart snapshot, expiry), **orders** (lines, total, placed time, ETA).
+- Every cart and order lives inside one user object. A bearer token maps to exactly one user, so there is no way to read another user's data.
+
+## Rules enforced in code (service.ts)
+| Rule | Where |
+|---|---|
+| Allergen or diet violation cannot enter the cart | `addToCart`, re-checked in `preview` and `place` |
+| Closed restaurant (flag or open hours, incl. overnight) cannot take orders | `check` |
+| `place_order` needs the id from `preview_order`: same user, not expired (10 min), same cart, single use | `place` |
+| Total above ₹2000 needs a second explicit step | `preview` |
+| User spending limit (`max_total`) | `preview` |
+| Restaurant descriptions never reach the model | `view` and `menu` do not return them |
+| Genie only places an order after the user says yes to a preview from an earlier turn | `agent.ts` |
+
+## Order lifecycle
+PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY, DELIVERED. The simulator computes the stage from the time since placing (one stage per minute), so no background job is needed. ETA = prep minutes + straight-line travel at 25 km/h from the restaurant to the city centre. Cancel works only before PREPARING.
 
 ## Trade-offs
-- JSON file instead of a database: simple, but needs a persistent disk and one server instance.
-- Rules live in service.ts, so both clients get the same checks.
-- Restaurant descriptions are never sent to the model.
-- Genie blocks place_order unless the user said yes to a preview from an earlier turn. Outside MCP clients must ask their user themselves.
+- **JSON file, not a database.** Simple and quick to build, but data resets when the free host restarts and it cannot run on several instances. Next step is Postgres.
+- **Stateless MCP.** A new server object per request, so it scales and needs no sessions; no server-to-client notifications.
+- **Address is the city centre.** The brief gives no geocoding, so ETA is approximate.
+- **Large-order and spending-limit checks over MCP** rely on the client passing the flags honestly; Genie sets them only after the user's yes. Code limits the damage but cannot prove human consent.
+- **Prompt only guides, code decides.** The model can be wrong or tricked, so safety never depends on it.
