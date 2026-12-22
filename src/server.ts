@@ -26,7 +26,7 @@ export function buildServer(u: NonNullable<ReturnType<typeof s.getUser>>) {
   tool("get_menu", "Menu of a restaurant, filtered for the user's diet and allergens.", { restaurant_id: z.string() }, { restaurant: z.string(), open: z.boolean(), dishes: z.array(dish) }, (a) => s.menu(u, a.restaurant_id));
   tool("add_to_cart", "Set quantity of a dish in the cart (0 removes).", { dish_id: z.string(), quantity: z.number().int().min(0).max(50).default(1) }, cart, (a) => s.addToCart(u, a.dish_id, a.quantity));
   tool("view_cart", "Show the cart.", {}, cart, () => s.cart(u));
-  tool("preview_order", "Preview the cart and get a confirmation id. Show it to the user and wait for yes.", { acknowledge_large_order: z.boolean().optional() }, { ...cart, confirmation_id: z.string(), expires_in_seconds: z.number() }, (a) => s.preview(u, a.acknowledge_large_order));
+  tool("preview_order", "Preview the cart and get a confirmation id. Pass max_total when the user named a spending limit. Show the preview and wait for yes.", { acknowledge_large_order: z.boolean().optional(), max_total: num }, { ...cart, confirmation_id: z.string(), over_budget: z.boolean(), expires_in_seconds: z.number() }, (a) => s.preview(u, a.acknowledge_large_order, a.max_total));
   tool("place_order", "Place the order only after the user said yes to the preview.", { confirmation_id: z.string() }, order, (a) => s.place(u, a.confirmation_id));
   tool("track_order", "Order status.", { order_id: z.string() }, order, (a) => s.track(u, a.order_id));
   tool("cancel_order", "Cancel an order that is not yet being prepared.", { order_id: z.string() }, order, (a) => s.cancel(u, a.order_id));

@@ -115,14 +115,15 @@ export function addToCart(u: User, dish_id: string, qty: number) { // qty sets t
   u.pending = undefined; // any change kills the old confirmation
   return cart(u);
 }
-export function preview(u: User, acknowledge_large_order = false) {
+export function preview(u: User, acknowledge_large_order = false, max_total?: number) {
   if (!u.cart.length) fail("Cart is empty");
   u.cart.forEach((l) => check(u, dishes.get(l.dish_id)!));
   const c = cart(u);
-  if (u.limit && c.total > u.limit) fail(`Total ₹${c.total} is over the user's limit of ₹${u.limit}`);
+  const cap = max_total ?? u.limit;
+  if (cap && c.total > cap) fail(`Total ₹${c.total} is over the user's limit of ₹${cap}`);
   if (c.total > 2000 && !acknowledge_large_order) fail(`Total is ₹${c.total}, above ₹2000. Ask the user again; only after a clear yes call preview_order with acknowledge_large_order=true.`);
   u.pending = { id: randomUUID(), snapshot: JSON.stringify(u.cart), expires: Date.now() + 10 * 60_000 };
-  return { confirmation_id: u.pending.id, ...c, expires_in_seconds: 600 };
+  return { confirmation_id: u.pending.id, ...c, over_budget: c.total > u.profile.budget, expires_in_seconds: 600 };
 }
 const STAGES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
 function status(o: Order) {
