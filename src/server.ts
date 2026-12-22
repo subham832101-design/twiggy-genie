@@ -44,7 +44,7 @@ app.post("/api/eval/token", (req, res) => {
 });
 
 app.use(express.static("public"));
-app.use((req, res, next) => { res.on("finish", s.save); next(); });
+app.use((req, res, next) => { res.on("finish", () => void s.save()); next(); });
 const Creds = z.object({ email: z.string().email().toLowerCase(), password: z.string().min(8) });
 for (const path of ["signup", "login"] as const)
   app.post(`/api/${path}`, (req, res) => {

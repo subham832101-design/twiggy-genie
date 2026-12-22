@@ -13,9 +13,31 @@ type Line = { dish_id: string; qty: number };
 type Order = { id: string; lines: Line[]; total: number; placedAt: number; eta: number; cancelled: boolean };
 type User = { profile: Profile; cart: Line[]; pending?: { id: string; snapshot: string; expires: number }; orders: Map<string, Order>; limit?: number; email?: string; pass?: string };
 const users = new Map<string, User>(); 
-const DB = new URL("../data/db.json", import.meta.url);
-if (existsSync(DB)) for (const [t, u] of load("db.json")) users.set(t, { ...u, orders: new Map(u.orders) });
-export const save = () => writeFileSync(DB, JSON.stringify([...users].map(([t, u]) => [t, { ...u, orders: [...u.orders] }])));
+import pg from "pg";
+// Storage: Postgres when DATABASE_URL is set (one row per user), otherwise a local JSON file.
+const pool = process.env.DATABASE_URL ? new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3 }) : undefined;
+const FILE = new URL("../data/db.json", import.meta.url);
+const saved = new Map<string, string>(); // last stored JSON per token, so only changed users are written
+const ser = (u: User) => JSON.stringify({ ...u, orders: [...u.orders] });
+function revive(token: string, raw: any) {
+  users.set(token, { ...raw, orders: new Map(raw.orders) });
+  saved.set(token, ser(users.get(token)!));
+}
+if (pool) {
+  await pool.query("create table if not exists users (token text primary key, email text unique, data jsonb not null, updated_at timestamptz not null default now())");
+  for (const row of (await pool.query("select token, data from users")).rows) revive(row.token, row.data);
+} else if (existsSync(FILE)) for (const [t, u] of load("db.json")) revive(t, u);
+export async function save() {
+  try {
+    for (const [token, u] of users) {
+      const json = ser(u);
+      if (saved.get(token) === json) continue;
+      if (pool) await pool.query("insert into users (token, email, data) values ($1, $2, $3) on conflict (token) do update set email = excluded.email, data = excluded.data, updated_at = now()", [token, u.email ?? null, json]);
+      saved.set(token, json);
+    }
+    if (!pool) writeFileSync(FILE, JSON.stringify([...users].map(([t, u]) => [t, { ...u, orders: [...u.orders] }])));
+  } catch (e) { console.error("save failed", e); }
+}
 const hash = (pw: string, salt: string) => scryptSync(pw, salt, 32).toString("hex");
 export function signup(email: string, password: string, profile: Profile) {
   if ([...users.values()].some((u) => u.email === email)) fail("Email already registered");
@@ -151,3 +173,4 @@ export function cancel(u: User, id: string) {
 // Demo login for reviewers, recreated after every restart.
 if (![...users.values()].some((u) => u.email === "demo@twiggy.test"))
   signup("demo@twiggy.test", "demo12345", { diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });
+await save();
