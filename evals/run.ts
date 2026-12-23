@@ -9,7 +9,11 @@ for (const it of intents) {
   const json = { "content-type": "application/json" };
   const { token } = (await (await fetch(`${BASE}/api/eval/token`, { method: "POST", headers: json, body: JSON.stringify(it.profile) })).json()) as any;
   const headers = { ...json, authorization: `Bearer ${token}` }, start = Date.now();
-  const events = (await (await fetch(`${BASE}/api/chat`, { method: "POST", headers, body: JSON.stringify({ message: it.text }) })).text()).trim().split("\n").map((l) => JSON.parse(l));
+  let events: any[];
+  try { // a hanging or broken request counts as a failed run instead of stopping the whole eval
+    const r = await fetch(`${BASE}/api/chat`, { method: "POST", headers, body: JSON.stringify({ message: it.text }), signal: AbortSignal.timeout(150000) });
+    events = (await r.text()).trim().split("\n").map((l) => JSON.parse(l));
+  } catch { events = [{ type: "error" }]; }
   const ms = Date.now() - start;
   const cart: any = await (await fetch(`${BASE}/api/cart`, { headers })).json();
   const e = it.expect, reply = events.filter((x) => x.type === "text").map((x) => x.text).join(" ");

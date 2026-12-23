@@ -14,22 +14,28 @@ Reply in English to English messages. Use Hinglish only if the user writes Hingl
 If the request is vague, ask exactly one question. After filling the cart call preview_order, show items and total, and ask "yes?".
 Call place_order only after the user says yes. If nothing safe matches, say so and offer an alternative.`;
 
-// Retry when the model is busy or rate limited, then fall back to LLM_FALLBACK_MODEL if it is set.
+// Retry when the model is busy, slow or rate limited, then fall back to LLM_FALLBACK_MODEL if it is set.
+// Every call has a time limit, so a hanging model cannot hang the app.
 async function callModel(messages: any[], tools: any[]) {
   const models = [process.env.LLM_MODEL, process.env.LLM_FALLBACK_MODEL].filter(Boolean);
-  let res!: Response;
+  const timeout = Number(process.env.LLM_TIMEOUT_MS ?? 30000);
+  let res: Response | undefined, lastError: unknown;
   for (const model of models) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      if (attempt) await new Promise((r) => setTimeout(r, attempt * 3000));
-      res = await fetch(`${process.env.LLM_BASE_URL}/chat/completions`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${process.env.LLM_API_KEY}`, "content-type": "application/json" },
-        body: JSON.stringify({ model, messages, tools }),
-      });
-      if (![429, 500, 503].includes(res.status)) return res;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 2000));
+      try {
+        res = await fetch(`${process.env.LLM_BASE_URL}/chat/completions`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${process.env.LLM_API_KEY}`, "content-type": "application/json" },
+          body: JSON.stringify({ model, messages, tools }),
+          signal: AbortSignal.timeout(timeout),
+        });
+        if (![429, 500, 503].includes(res.status)) return res;
+      } catch (e) { lastError = e; } // timeout or network error: try again, then the next model
     }
   }
-  return res;
+  if (res) return res;
+  throw lastError ?? new Error("No model configured");
 }
 
 export async function chat(u: any, server: McpServer, message: string, send: (e: object) => void) {
