@@ -40,13 +40,14 @@ Run `npm run eval` with `BASE_URL` set to a running server. It runs the first 26
 Run 5: avg tool calls 2.88, latency 12.0 s, tokens 6340, cost ₹0 (free Gemini tier).
 Results vary between runs because the free model's replies differ. Pass checks are simple heuristics, not a human review.
 
-One failure and the fix: in runs 1 and 4 the model sometimes gave an empty reply or hung, so the intent failed. I added retries, a 30 s limit per model call and a fallback model, and run 5 had no empty replies.
+One failure and the fix: in runs 1, 2 and 4 the model sometimes gave an empty reply or hung, so the intent failed. I added retries, a 30 s limit per model call and a fallback model, and run 5 had no empty replies.
 
 ## Known limits
 - Chat history is kept in memory and is lost on restart; orders are not.
 - Free hosting sleeps when idle, so the first request can take up to a minute (a free uptime monitor pings it every 5 minutes).
 - Over MCP, the above-₹2000 re-confirmation and the spending limit rely on the client passing the flags honestly.
 - The delivery address is the city centre, so ETA is approximate.
+- The model sometimes invents a name for the user in a reply; it does not affect orders.
 
 ## Docs
 See ARCHITECTURE.md for the diagram, data model and trade-offs.
