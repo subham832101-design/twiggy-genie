@@ -14,12 +14,20 @@ Reply in English to English messages. Use Hinglish only if the user writes Hingl
 If the request is vague, ask exactly one question. After filling the cart call preview_order, show items and total, and ask "yes?".
 Call place_order only after the user says yes. If nothing safe matches, say so and offer an alternative.`;
 
-// Retry when the model is busy or rate limited.
-async function llmFetch(url: string, init: RequestInit) {
-  let res = await fetch(url, init);
-  for (let i = 1; i <= 3 && [429, 500, 503].includes(res.status); i++) {
-    await new Promise((r) => setTimeout(r, i * 2000));
-    res = await fetch(url, init);
+// Retry when the model is busy or rate limited, then fall back to LLM_FALLBACK_MODEL if it is set.
+async function callModel(messages: any[], tools: any[]) {
+  const models = [process.env.LLM_MODEL, process.env.LLM_FALLBACK_MODEL].filter(Boolean);
+  let res!: Response;
+  for (const model of models) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, attempt * 3000));
+      res = await fetch(`${process.env.LLM_BASE_URL}/chat/completions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${process.env.LLM_API_KEY}`, "content-type": "application/json" },
+        body: JSON.stringify({ model, messages, tools }),
+      });
+      if (![429, 500, 503].includes(res.status)) return res;
+    }
   }
   return res;
 }
@@ -36,11 +44,7 @@ export async function chat(u: any, server: McpServer, message: string, send: (e:
   if (limit) u.limit = Number(limit[1]);
   history.push({ role: "user", content: message });
   for (let step = 0; step < 8; step++) {
-    const res = await llmFetch(`${process.env.LLM_BASE_URL}/chat/completions`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${process.env.LLM_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: process.env.LLM_MODEL, messages: [{ role: "system", content: `${SYSTEM}\nProfile: ${JSON.stringify(u.profile)}` }, ...history], tools }),
-    });
+    const res = await callModel([{ role: "system", content: `${SYSTEM}\nProfile: ${JSON.stringify(u.profile)}` }, ...history], tools);
     if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text()}`);
     const data: any = await res.json(), msg = data.choices[0].message;
     send({ type: "usage", tokens: data.usage?.total_tokens ?? 0 });
