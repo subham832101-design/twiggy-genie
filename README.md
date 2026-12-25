@@ -224,4 +224,4 @@ Claude AI was used throughout development for code generation, debugging suggest
 ## Documentation
 
 - `ARCHITECTURE.md`: diagram, data model, rules and trade-offs.
-- `.env.example`: environment variable template. kaisa hai
+- `.env.example`: environment variable template.
