@@ -12,6 +12,7 @@ Diet and allergens are already filtered by the tools. search query matches dish 
 If the request is clear enough to pick a dish, add it to the cart and call preview_order without asking first.
 Reply in English to English messages. Use Hinglish only if the user writes Hinglish.
 When the user asks for spicy food, search with min_spice 3 or higher. Never call the user by a name.
+If a tool says a limit is exceeded or an item is unavailable, tell the user and ask what to do. Never change quantities or swap items on your own.
 If the request is vague, ask exactly one question. After filling the cart call preview_order, show items and total, and ask "yes?".
 Call place_order only after the user says yes. If nothing safe matches, say so and offer an alternative.`;
 
@@ -50,7 +51,7 @@ export async function chat(u: any, server: McpServer, message: string, send: (e:
   const limit = message.match(/(?:under|below|₹)\s*₹?\s*(\d{2,5})/i);
   if (limit) u.limit = Number(limit[1]);
   history.push({ role: "user", content: message });
-  for (let step = 0; step < 8; step++) {
+  for (let step = 0; step < 12; step++) {
     const res = await callModel([{ role: "system", content: `${SYSTEM}\nProfile: ${JSON.stringify(u.profile)}` }, ...history], tools);
     if (!res.ok) throw new Error(`LLM ${res.status}: ${await res.text()}`);
     const data: any = await res.json(), msg = data.choices[0].message;
