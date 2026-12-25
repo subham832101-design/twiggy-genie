@@ -141,7 +141,8 @@ export function preview(u: User, acknowledge_large_order = false, max_total?: nu
   if (!u.cart.length) fail("Cart is empty");
   u.cart.forEach((l) => check(u, dishes.get(l.dish_id)!));
   const c = cart(u);
-  const cap = max_total ?? u.limit;
+  const caps = [max_total, u.limit].filter((n): n is number => !!n);
+  const cap = caps.length ? Math.min(...caps) : undefined; // a model-supplied limit can never raise the user's own limit
   if (cap && c.total > cap) fail(`Total ₹${c.total} is over the user's limit of ₹${cap}`);
   if (c.total > 2000 && !acknowledge_large_order) fail(`Total is ₹${c.total}, above ₹2000. Ask the user again; only after a clear yes call preview_order with acknowledge_large_order=true.`);
   u.pending = { id: randomUUID(), snapshot: JSON.stringify(u.cart), expires: Date.now() + 10 * 60_000 };
