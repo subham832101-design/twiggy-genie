@@ -39,15 +39,18 @@ Run `npm run eval` with `BASE_URL` set to a running server. It runs the first 26
 
 Run 5: avg tool calls 2.88, latency 12.0 s, tokens 6340, cost ₹0 (free Gemini tier).
 Results vary between runs because the free model's replies differ. Pass checks are simple heuristics, not a human review.
+Run 5 was measured on 23 Dec. Later changes (25 Dec: a spicy-search rule, asking before changing the cart, and the spending limit fix) were checked by hand in the chat, not with a new eval run.
 
 One failure and the fix: in runs 1, 2 and 4 the model sometimes gave an empty reply or hung, so the intent failed. I added retries, a 30 s limit per model call and a fallback model, and run 5 had no empty replies.
+
+Another fix: in a manual test the model sent a higher `max_total` than the user's own limit and a ₹368 order got through a "under ₹300" request. The code now uses the smaller of the two limits.
 
 ## Known limits
 - Chat history is kept in memory and is lost on restart; orders are not.
 - Free hosting sleeps when idle, so the first request can take up to a minute (a free uptime monitor pings it every 5 minutes).
 - Over MCP, the above-₹2000 re-confirmation and the spending limit rely on the client passing the flags honestly.
 - The delivery address is the city centre, so ETA is approximate.
-- The model sometimes invents a name for the user in a reply; it does not affect orders.
+- The model once invented a name for the user; a prompt rule now forbids it, but it has not been re-evaluated.
 
 ## Docs
 See ARCHITECTURE.md for the diagram, data model and trade-offs.
@@ -58,3 +61,4 @@ See ARCHITECTURE.md for the diagram, data model and trade-offs.
 - 21 Dec: Claude added the restaurant search and commerce API routes.
 - 22 Dec: Claude wrote the full ARCHITECTURE.md, the max_total spending limit check and the Postgres storage. I created the Neon database and set DATABASE_URL on Render.
 - 23 Dec: Claude added model time limits and a fallback model after eval run 4; run 5 reached 88%.
+- 25 Dec: Claude changed the spending limit so a model-supplied limit can never exceed the user's own, and added prompt rules (spicy search, ask before changing the cart). I tested these by hand in the chat.
